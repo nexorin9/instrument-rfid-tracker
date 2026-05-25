@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <title>手术器械包追踪大屏</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: 'Microsoft YaHei', Arial, sans-serif; background: #0d1117; color: #e6edf3; padding: 20px; }
+    h1 { text-align: center; color: #58a6ff; margin-bottom: 20px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; }
+    .card { background: #161b22; border: 1px solid #30363d; border-radius: 8px; padding: 16px; }
+    .card.high-risk { border-color: #f85149; background: #3d1a1a; }
+    .card-header { font-size: 14px; color: #8b949e; margin-bottom: 8px; }
+    .card-value { font-size: 24px; font-weight: bold; color: #e6edf3; }
+    .card-value.danger { color: #f85149; }
+    .card-value.success { color: #3fb950; }
+    table { width: 100%; border-collapse: collapse; margin-top: 12px; }
+    th, td { text-align: left; padding: 8px; border-bottom: 1px solid #30363d; }
+    th { color: #8b949e; font-size: 12px; }
+    .badge { display: inline-block; padding: 2px 8px; border-radius: 12px; font-size: 12px; }
+    .badge.danger { background: #f8514933; color: #f85149; }
+    .badge.success { background: #3fb95033; color: #3fb950; }
+    .badge.warning { background: #d2992233; color: #d29922; }
+    .refresh-btn { display: block; margin: 20px auto; padding: 10px 24px; background: #238636; color: white; border: none; border-radius: 6px; cursor: pointer; }
+    .refresh-btn:hover { background: #2ea043; }
+    @keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }
+    .blinking { animation: blink 1s infinite; }
+    .section { margin-top: 24px; }
+    .section-title { font-size: 18px; color: #58a6ff; margin-bottom: 12px; border-left: 4px solid #58a6ff; padding-left: 12px; }
+  </style>
+</head>
+<body>
+  <h1>手术器械包 RFID 追踪大屏</h1>
+  <div id="stats" class="grid"></div>
+  <button class="refresh-btn" onclick="loadData()">刷新数据</button>
+  <div id="packs-section" class="card section">
+    <div class="section-title">器械包当前状态</div>
+    <table>
+      <thead><tr><th>包ID</th><th>名称</th><th>类别</th><th>状态</th><th>最近事件时间</th></tr></thead>
+      <tbody id="packs-tbody"></tbody>
+    </table>
+  </div>
+  <div id="upcoming-section" class="card section">
+    <div class="section-title">即将进行的手术（未来24小时）</div>
+    <table>
+      <thead><tr><th>手术ID</th><th>名称</th><th>时间</th><th>主刀</th><th>所需器械包</th></tr></thead>
+      <tbody id="upcoming-tbody"></tbody>
+    </table>
+  </div>
+  <script>
+    const API_BASE = 'http://localhost:3000';
+    async function loadData() {
+      try {
+        const [packsRes, upcomingRes] = await Promise.all([
+          fetch(API_BASE + '/api/packs'),
+          fetch(API_BASE + '/api/upcoming?hours=24')
+        ]);
+        const packsData = await packsRes.json();
+        const upcomingData = await upcomingRes.json();
+        const statsDiv = document.getElementById('stats');
+        const highRiskCount = (packsData.packs || []).filter(p => ['待清洗', '清洗中', '消毒中', '灭菌中', '质检中', '已下收'].includes(p.status)).length;
+        statsDiv.innerHTML = `
+          <div class="card">
+            <div class="card-header">器械包总数</div>
+            <div class="card-value">${(packsData.packs || []).length}</div>
+          </div>
+          <div class="card high-risk">
+            <div class="card-header">非到位状态（需关注）</div>
+            <div class="card-value danger">${highRiskCount}</div>
+          </div>
+          <div class="card">
+            <div class="card-header">今日手术总数</div>
+            <div class="card-value">${(upcomingData.surgeries || []).length}</div>
+          </div>
+        `;
+        const packsTbody = document.getElementById('packs-tbody');
+        packsTbody.innerHTML = '';
+        (packsData.packs || []).forEach(p => {
+          const statusClass = p.status === '已到位' ? 'success' : p.status === '灭菌中' ? 'danger' : 'warning';
+          const tr = document.createElement('tr');
+          tr.innerHTML = `<td>${p.pack_id}</td><td>${p.pack_name}</td><td>${p.category}</td><td><span class="badge ${statusClass}">${p.status}</span></td><td>${p.latest_timestamp || '-'}</td>`;
+          packsTbody.appendChild(tr);
+        });
+        const upcomingTbody = document.getElementById('upcoming-tbody');
+        upcomingTbody.innerHTML = '';
+        (upcomingData.surgeries || []).forEach(s => {
+          const tr = document.createElement('tr');
+          tr.innerHTML = `<td>${s.surgery_id}</td><td>${s.surgery_name}</td><td>${s.scheduled_time}</td><td>${s.main_surgeon}</td><td>${s.required_packs.join(', ')}</td>`;
+          upcomingTbody.appendChild(tr);
+        });
+      } catch (e) { console.error('加载数据失败', e); }
+    }
+    loadData();
+    setInterval(loadData, 30000);
+  </script>
+</body>
+</html>
